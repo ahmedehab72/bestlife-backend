@@ -1,0 +1,26 @@
+# BestLife backend
+
+Supabase (Postgres + Auth + RLS) backend for the BestLife app, the admin dashboard and the future website.
+
+## Layout
+- `supabase/migrations/` – schema and admin functions, applied in filename order.
+- `supabase/make-admin.sql` – one-off script that promotes an existing user to admin.
+
+## Apply to your Supabase project
+Option A – SQL editor (no tooling): open the project's SQL editor and run each file in `supabase/migrations/`, in order.
+
+Option B – CLI:
+```bash
+npx supabase login
+npx supabase link --project-ref <your-project-ref>
+npx supabase db push
+```
+
+## Make the first admin
+1. Sign up once in the app (or Auth → Users → Add user in the dashboard).
+2. Put that email in `supabase/make-admin.sql` and run it in the SQL editor.
+
+## Security rules
+- Only the **publishable** key goes in the apps. Never put the `service_role` / secret key in the app or the admin front-end.
+- Users can only read/write their own rows (RLS). Admins get totals and the user list through `admin_*` functions, not direct access to users' logs.
+- Every admin write is recorded in `audit_log`.
