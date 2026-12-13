@@ -3,6 +3,8 @@
 Supabase (Postgres + Auth + RLS) backend for the BestLife app, the admin dashboard and the future website.
 
 ## Layout
+- `supabase/functions/chat/` – AI assistant Edge Function (Claude). Needs the secret `ANTHROPIC_API_KEY`.
+- `supabase/config.toml` – project ref for the CLI.
 - `supabase/migrations/` – schema and admin functions, applied in filename order.
 - `supabase/make-admin.sql` – one-off script that promotes an existing user to admin.
 
@@ -24,3 +26,18 @@ npx supabase db push
 - Only the **publishable** key goes in the apps. Never put the `service_role` / secret key in the app or the admin front-end.
 - Users can only read/write their own rows (RLS). Admins get totals and the user list through `admin_*` functions, not direct access to users' logs.
 - Every admin write is recorded in `audit_log`.
+
+## Deploy the AI assistant
+```bash
+npx supabase login
+npx supabase link --project-ref hzbpqntyitjvyxcdrsiw
+npx supabase secrets set ANTHROPIC_API_KEY=<your key>   # stays on the server, never in the app
+npx supabase functions deploy chat
+```
+The function requires a signed-in user, limits each user to 30 messages/hour, refuses medical advice,
+and only suggests links to a fixed list of app screens. Until it is deployed the app answers with its
+built-in offline replies.
+
+## Turn off email confirmation (development)
+Dashboard → Authentication → Providers → Email → disable **Confirm email**, so sign-up logs in immediately.
+Turn it back on before launch.
