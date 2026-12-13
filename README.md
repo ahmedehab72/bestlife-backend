@@ -9,6 +9,8 @@ Supabase (Postgres + Auth + RLS) backend for the BestLife app, the admin dashboa
 - Migration `…0200_content_support.sql` adds announcements, support messages (with admin replies), `delete_my_account()` and `admin_user_detail()`.
 - Migration `…0300_exercises.sql` adds the editable exercise catalogue (seeded with the app's 23 exercises).
 - Migration `…0400_meal_plans.sql` adds the editable meal plans (seeded with the app's 14 plans).
+- Migration `…0500_foods_and_storage.sql` adds the editable food database and the public `content` image bucket (admin uploads).
+- `tests/` – runs every migration on a local in-memory Postgres and checks the security rules (RLS, admin-only functions, account deletion). Run `npm install && npm test`.
 - `supabase/make-admin.sql` – one-off script that promotes an existing user to admin.
 
 ## Apply to your Supabase project
