@@ -8,6 +8,7 @@ Supabase (Postgres + Auth + RLS) backend for the BestLife app, the admin dashboa
 - `supabase/migrations/` – schema and admin functions, applied in filename order.
 - Migration `…0200_content_support.sql` adds announcements, support messages (with admin replies), `delete_my_account()` and `admin_user_detail()`.
 - Migration `…0300_exercises.sql` adds the editable exercise catalogue (seeded with the app's 23 exercises).
+- Migration `…0400_meal_plans.sql` adds the editable meal plans (seeded with the app's 14 plans).
 - `supabase/make-admin.sql` – one-off script that promotes an existing user to admin.
 
 ## Apply to your Supabase project
