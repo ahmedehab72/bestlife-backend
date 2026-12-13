@@ -2,7 +2,8 @@ import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 import path from "node:path";
 
-const dir = new URL("../supabase/migrations", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+import { fileURLToPath } from "node:url";
+const dir = fileURLToPath(new URL("../supabase/migrations", import.meta.url));
 const db = new PGlite();
 await db.exec(`
   create role anon nologin; create role authenticated nologin;
