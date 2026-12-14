@@ -60,6 +60,10 @@ await q("B cannot read A's photo path", `select count(*)::int as n from public.p
 await q("B reads drink types (seeded)", `select count(*)::int as n from public.drink_types`);
 await q("B cannot edit drink types", `update public.drink_types set name='hacked'`);
 await q("  ...drink types unchanged", `select count(*)::int as n from public.drink_types where name='hacked'`);
+await q("B adds own food", `insert into public.user_foods (user_id, name, calories) values ('${B}','Koshary',350) returning id`);
+await q("B cannot add food for A", `insert into public.user_foods (user_id, name, calories) values ('${A}','x',1)`, true);
+await q("B adds own meal", `insert into public.user_meals (user_id, name, type, items) values ('${B}','My lunch','lunch','[]') returning id`);
+await q("B sees only own foods", `select count(*)::int as n from public.user_foods`);
 await q("B cannot edit exercises", `update public.exercises set name='hacked'`);
 await q("  ...check nothing changed", `select count(*)::int as n from public.exercises where name='hacked'`);
 
