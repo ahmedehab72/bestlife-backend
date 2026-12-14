@@ -15,6 +15,7 @@ await db.exec(`
   create table storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
   create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
   alter table storage.objects enable row level security;
+  create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
   grant usage on schema storage to anon, authenticated;
 `);
 const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
@@ -50,6 +51,12 @@ await q("B sends support message", `insert into public.support_messages (user_id
 await q("B cannot self-reply", `insert into public.support_messages (user_id, subject, message, reply) values ('${B}','Hi','Help','fake')`, true);
 await q("B reads exercises (seeded)", `select count(*)::int as n from public.exercises`);
 await q("B reads meal plans (seeded)", `select count(*)::int as n from public.meal_plans`);
+await q("B reads moves (seeded)", `select count(*)::int as n from public.moves`);
+await q("B cannot edit moves", `update public.moves set name='hacked'`);
+await q("  ...moves unchanged", `select count(*)::int as n from public.moves where name='hacked'`);
+await q("B adds own check-in", `insert into public.progress_checkins (user_id, date, weight_kg, photo_path) values ('${B}', current_date, 80.5, '${B}/a.jpg') returning id`);
+await q("B cannot add check-in for A", `insert into public.progress_checkins (user_id, date) values ('${A}', current_date)`, true);
+await q("B cannot read A's photo path", `select count(*)::int as n from public.progress_checkins where user_id = '${A}'`);
 await q("B cannot edit exercises", `update public.exercises set name='hacked'`);
 await q("  ...check nothing changed", `select count(*)::int as n from public.exercises where name='hacked'`);
 
