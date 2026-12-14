@@ -57,6 +57,9 @@ await q("  ...moves unchanged", `select count(*)::int as n from public.moves whe
 await q("B adds own check-in", `insert into public.progress_checkins (user_id, date, weight_kg, photo_path) values ('${B}', current_date, 80.5, '${B}/a.jpg') returning id`);
 await q("B cannot add check-in for A", `insert into public.progress_checkins (user_id, date) values ('${A}', current_date)`, true);
 await q("B cannot read A's photo path", `select count(*)::int as n from public.progress_checkins where user_id = '${A}'`);
+await q("B reads drink types (seeded)", `select count(*)::int as n from public.drink_types`);
+await q("B cannot edit drink types", `update public.drink_types set name='hacked'`);
+await q("  ...drink types unchanged", `select count(*)::int as n from public.drink_types where name='hacked'`);
 await q("B cannot edit exercises", `update public.exercises set name='hacked'`);
 await q("  ...check nothing changed", `select count(*)::int as n from public.exercises where name='hacked'`);
 
