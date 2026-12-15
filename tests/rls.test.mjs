@@ -67,6 +67,17 @@ await q("B sees only own foods", `select count(*)::int as n from public.user_foo
 await q("B cannot edit exercises", `update public.exercises set name='hacked'`);
 await q("  ...check nothing changed", `select count(*)::int as n from public.exercises where name='hacked'`);
 
+await q("six gym days, five moves each with sets", `select id, jsonb_array_length(moves) as n from public.exercises where id like 'gym-day-%'`);
+await q("  ...moves missing from the library (want 0)", `select count(*)::int as missing from public.exercises e, jsonb_array_elements(e.moves) m where e.id like 'gym-day-%' and not exists (select 1 from public.moves where id = m->>'move_id' and active)`);
+await q("B saves a training plan", `insert into public.training_plans (user_id, plan) values ('${B}', '{"id":"p"}') returning user_id`);
+await q("B logs a gym workout", `insert into public.training_logs (user_id, title, date, duration_sec, moves) values ('${B}', 'Legs', current_date, 3000, '[]') returning title`);
+await q("B cannot log a workout for A", `insert into public.training_logs (user_id, title, date, duration_sec, moves) values ('${A}', 'Legs', current_date, 3000, '[]')`, true);
+await q("B counts an AI plan request", `insert into public.ai_plan_requests default values returning user_id`);
+await q("B cannot erase the count", `delete from public.ai_plan_requests`);
+await q("  ...still 1", `select count(*)::int as n from public.ai_plan_requests`);
+await as(A);
+await q("A sees none of B's plan or workouts (want 0)", `select (select count(*) from public.training_plans)::int + (select count(*) from public.training_logs)::int as n`);
+
 await as(ADM);
 await q("admin overview", `select public.admin_overview() as o`);
 await q("admin signups by day", `select count(*)::int as days from public.admin_signups_by_day(30)`);

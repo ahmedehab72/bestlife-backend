@@ -2,3 +2,6 @@ project_id = "hzbpqntyitjvyxcdrsiw"
 
 [functions.chat]
 verify_jwt = true
+
+[functions.training-plan]
+verify_jwt = true
