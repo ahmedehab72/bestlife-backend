@@ -10,6 +10,7 @@ const MAX_MESSAGE_CHARS = 600;
 const MAX_IMAGE_B64_CHARS = 4_500_000; // ~3.3 MB of image; the app compresses before sending
 const IMAGE_MIMES = ["image/jpeg", "image/png", "image/webp"];
 const HOURLY_LIMIT = 30;
+const RETENTION_DAYS = 3; // chat messages older than this are deleted
 
 // Screens the assistant is allowed to link to (the app maps these to real routes).
 const ROUTES = ["exercise", "meal-plans", "water", "add-drink", "add-food", "dashboard", "progress", "goals"] as const;
@@ -74,7 +75,7 @@ Deno.serve(async (req) => {
   let message = "";
   let tzOffset = 0;
   let image: { mime: string; data: string } | null = null;
-  let chatStart = new Date(Date.now() - 24 * 3600_000); // history window: this chat only, at most 24h back
+  let chatStart = new Date(Date.now() - RETENTION_DAYS * 86_400_000); // context window: never older than the retention
   try {
     const body = await req.json();
     message = String(body.message ?? "").trim().slice(0, MAX_MESSAGE_CHARS);
@@ -93,6 +94,10 @@ Deno.serve(async (req) => {
   if (!message && !image) return json({ error: "empty_message" }, 400);
   if (!message) message = "What is in this photo? Estimate it so I can log it.";
 
+  // Retention: drop this user's messages older than RETENTION_DAYS (the app also filters on read).
+  await supabase.from("chat_messages").delete().eq("user_id", user.id)
+    .lt("created_at", new Date(Date.now() - RETENTION_DAYS * 86_400_000).toISOString());
+
   // Simple per-user rate limit.
   const since = new Date(Date.now() - 3600_000).toISOString();
   const { count } = await supabase
@@ -110,7 +115,8 @@ Deno.serve(async (req) => {
       supabase.from("drink_logs").select("amount_ml").eq("user_id", user.id).gte("at", dayStart),
       supabase.from("workout_logs").select("duration_min, kcal").eq("user_id", user.id).gte("at", dayStart),
       supabase.from("chat_messages").select("role, content").eq("user_id", user.id)
-        .gte("created_at", chatStart.toISOString()).order("created_at", { ascending: false }).limit(8),
+        .gte("created_at", chatStart.toISOString()).order("created_at", { ascending: false })
+        .order("role", { ascending: true }).limit(8), // role asc breaks ties: assistant sorts before user
     ]);
 
   const sum = <T,>(rows: T[] | null, f: (r: T) => number) => Math.round((rows ?? []).reduce((a, r) => a + Number(f(r) || 0), 0));
@@ -277,9 +283,11 @@ Deno.serve(async (req) => {
 
       if (text) {
         send({ t: "done", text, suggestions, log });
+        // Explicit, distinct timestamps keep the pair in order (one INSERT would give both the same now()).
+        const t0 = Date.now();
         await supabase.from("chat_messages").insert([
-          { user_id: user.id, role: "user", content: image ? `[photo] ${message}` : message },
-          { user_id: user.id, role: "assistant", content: text },
+          { user_id: user.id, role: "user", content: image ? `[photo] ${message}` : message, created_at: new Date(t0).toISOString() },
+          { user_id: user.id, role: "assistant", content: text, created_at: new Date(t0 + 1).toISOString() },
         ]);
       } else {
         send({ t: "error" });
