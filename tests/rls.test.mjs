@@ -69,6 +69,9 @@ await q("  ...check nothing changed", `select count(*)::int as n from public.exe
 
 await q("six gym days, five moves each with sets", `select id, jsonb_array_length(moves) as n from public.exercises where id like 'gym-day-%'`);
 await q("  ...moves missing from the library (want 0)", `select count(*)::int as missing from public.exercises e, jsonb_array_elements(e.moves) m where e.id like 'gym-day-%' and not exists (select 1 from public.moves where id = m->>'move_id' and active)`);
+await q("gym has only the six days (want 6)", `select count(*)::int as n from public.exercises where category = 'gym'`);
+await q("other workouts have exactly one move (want 14, 14)", `select count(*)::int as total, count(*) filter (where jsonb_array_length(moves) = 1)::int as one_move from public.exercises where category <> 'gym'`);
+await q("  ...their moves missing from the library (want 0)", `select count(*)::int as missing from public.exercises e, jsonb_array_elements(e.moves) m where e.category <> 'gym' and not exists (select 1 from public.moves where id = m->>'move_id' and active and category = e.category)`);
 await q("B saves a training plan", `insert into public.training_plans (user_id, plan) values ('${B}', '{"id":"p"}') returning user_id`);
 await q("B logs a gym workout", `insert into public.training_logs (user_id, title, date, duration_sec, moves) values ('${B}', 'Legs', current_date, 3000, '[]') returning title`);
 await q("B cannot log a workout for A", `insert into public.training_logs (user_id, title, date, duration_sec, moves) values ('${A}', 'Legs', current_date, 3000, '[]')`, true);
