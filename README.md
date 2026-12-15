@@ -3,7 +3,7 @@
 Supabase (Postgres + Auth + RLS) backend for the BestLife app, the admin dashboard and the future website.
 
 ## Layout
-- `supabase/functions/chat/` – AI assistant Edge Function (Claude). Needs the secret `ANTHROPIC_API_KEY`.
+- `supabase/functions/chat/` – AI assistant Edge Function (Google Gemini, free tier). Needs the secret `GEMINI_API_KEY`.
 - `supabase/config.toml` – project ref for the CLI.
 - `supabase/migrations/` – schema and admin functions, applied in filename order.
 - Migration `…0200_content_support.sql` adds announcements, support messages (with admin replies), `delete_my_account()` and `admin_user_detail()`.
@@ -37,7 +37,8 @@ npx supabase db push
 ```bash
 npx supabase login
 npx supabase link --project-ref hzbpqntyitjvyxcdrsiw
-npx supabase secrets set ANTHROPIC_API_KEY=<your key>   # stays on the server, never in the app
+npx supabase secrets set GEMINI_API_KEY=<your key>   # from aistudio.google.com/apikey; stays on the server, never in the app
+# optional: npx supabase secrets set GEMINI_MODEL=gemini-2.5-flash
 npx supabase functions deploy chat
 ```
 The function requires a signed-in user, limits each user to 30 messages/hour, refuses medical advice,
