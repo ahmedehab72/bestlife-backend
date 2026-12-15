@@ -38,7 +38,7 @@ npx supabase db push
 npx supabase login
 npx supabase link --project-ref hzbpqntyitjvyxcdrsiw
 npx supabase secrets set GEMINI_API_KEY=<your key>   # from aistudio.google.com/apikey; stays on the server, never in the app
-# optional: npx supabase secrets set GEMINI_MODEL=gemini-2.5-flash
+# optional: npx supabase secrets set GEMINI_MODEL=gemini-3.5-flash-lite
 npx supabase functions deploy chat
 ```
 The function requires a signed-in user, limits each user to 30 messages/hour, refuses medical advice,

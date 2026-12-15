@@ -1,16 +1,20 @@
 // BestLife AI assistant. Called by the app with the user's JWT (verify_jwt = true).
 // Provider: Google Gemini (free tier). Secrets:
 //   supabase secrets set GEMINI_API_KEY=...            (required)
-//   supabase secrets set GEMINI_MODEL=gemini-2.5-flash (optional, to switch model without redeploying code)
+//   supabase secrets set GEMINI_MODEL=gemini-3.5-flash-lite (optional, to switch model without redeploying code)
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-const MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash";
+const MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash-lite";
 const MARKER = "@@ACTIONS@@"; // separates the streamed reply text from the actions JSON
 const MAX_MESSAGE_CHARS = 600;
+const MAX_IMAGE_B64_CHARS = 4_500_000; // ~3.3 MB of image; the app compresses before sending
+const IMAGE_MIMES = ["image/jpeg", "image/png", "image/webp"];
 const HOURLY_LIMIT = 30;
 
 // Screens the assistant is allowed to link to (the app maps these to real routes).
 const ROUTES = ["exercise", "meal-plans", "water", "add-drink", "add-food", "dashboard", "progress", "goals"] as const;
+const DRINKS = ["water", "coffee", "tea", "juice", "milk", "sparkling", "smoothie", "energy"] as const;
+const MEALS = ["breakfast", "lunch", "dinner", "snack"] as const;
 const CATEGORIES = ["cardio", "gym", "yoga", "stretch", "full-body"] as const;
 
 const SYSTEM = `You are the BestLife assistant inside a fitness, nutrition and hydration app.
@@ -22,11 +26,21 @@ Rules:
 - Only use the numbers you are given. Never invent the user's data.
 - Reply in the same language as the user (Arabic or English).
 - Also suggest 0-3 actions inside the app.
+Food photos: if the user sends a photo of food or a drink, identify what is visible, estimate sensible portions, and propose the items in "log" (use the meal that fits the time of day unless told otherwise).
+- Say clearly that this is an estimate from a photo and may be off, and ask them to confirm or correct before logging.
+- If the photo is not food, say so briefly and do not log anything. Never describe or comment on people in the photo.
+Logging: when the user says they ALREADY drank or ate something ("I drank a glass of water", "had 2 eggs and toast"), propose logging it in "log".
+- Never put plans, questions or hypothetical food in "log". Only what the user clearly consumed.
+- The user must confirm before anything is saved, so end the reply by asking if they want you to log it.
+- Estimate calories/macros for the whole quantity eaten, sensibly and conservatively; say they are estimates.
+- Drink: {"kind":"drink","type": one of ${JSON.stringify(DRINKS)},"amountMl": number}. A glass is 250 ml, a cup 200 ml, a bottle 500 ml, a can 330 ml.
+- Food: {"kind":"food","name": string (include the quantity, e.g. "2 boiled eggs"),"meal": one of ${JSON.stringify(MEALS)},"calories": number,"protein": number,"carbs": number,"fat": number}
+- At most 5 log items.
 Output format (plain text, no markdown, no JSON around the reply):
 1. First the reply text.
-2. Only if you have in-app actions, then a new line containing exactly ${MARKER}, followed on the next line by a JSON array:
-   [{"label": string, "route": one of ${JSON.stringify(ROUTES)}, "category"?: one of ${JSON.stringify(CATEGORIES)}}]
-"category" is only valid with route "exercise". Labels are short (max 3 words) and in the user's language.`;
+2. Only if you have in-app actions or log items, then a new line containing exactly ${MARKER}, followed on the next line by ONE JSON object:
+   {"suggestions": [{"label": string, "route": one of ${JSON.stringify(ROUTES)}, "category"?: one of ${JSON.stringify(CATEGORIES)}}], "log": [ ...log items ]}
+   Either key may be omitted. "category" is only valid with route "exercise". Labels are short (max 3 words) and in the user's language.`;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -58,15 +72,25 @@ Deno.serve(async (req) => {
 
   let message = "";
   let tzOffset = 0;
+  let image: { mime: string; data: string } | null = null;
+  let chatStart = new Date(Date.now() - 24 * 3600_000); // history window: this chat only, at most 24h back
   try {
     const body = await req.json();
     message = String(body.message ?? "").trim().slice(0, MAX_MESSAGE_CHARS);
     const tz = Number(body.tzOffsetMin);
     if (Number.isFinite(tz) && Math.abs(tz) <= 14 * 60) tzOffset = tz;
+    const img = body.image;
+    if (img && typeof img.data === "string" && IMAGE_MIMES.includes(String(img.mime))) {
+      if (img.data.length > MAX_IMAGE_B64_CHARS || !/^[A-Za-z0-9+/=\s]+$/.test(img.data.slice(0, 2000))) return json({ error: "bad_image" }, 400);
+      image = { mime: String(img.mime), data: img.data.replace(/\s/g, "") };
+    }
+    const s = new Date(String(body.since ?? ""));
+    if (!Number.isNaN(s.getTime()) && s > chatStart && s.getTime() <= Date.now() + 60_000) chatStart = s;
   } catch {
     return json({ error: "bad_request" }, 400);
   }
-  if (!message) return json({ error: "empty_message" }, 400);
+  if (!message && !image) return json({ error: "empty_message" }, 400);
+  if (!message) message = "What is in this photo? Estimate it so I can log it.";
 
   // Simple per-user rate limit.
   const since = new Date(Date.now() - 3600_000).toISOString();
@@ -85,7 +109,7 @@ Deno.serve(async (req) => {
       supabase.from("drink_logs").select("amount_ml").eq("user_id", user.id).gte("at", dayStart),
       supabase.from("workout_logs").select("duration_min, kcal").eq("user_id", user.id).gte("at", dayStart),
       supabase.from("chat_messages").select("role, content").eq("user_id", user.id)
-        .order("created_at", { ascending: false }).limit(8),
+        .gte("created_at", chatStart.toISOString()).order("created_at", { ascending: false }).limit(8),
     ]);
 
   const sum = <T,>(rows: T[] | null, f: (r: T) => number) => Math.round((rows ?? []).reduce((a, r) => a + Number(f(r) || 0), 0));
@@ -126,20 +150,32 @@ Deno.serve(async (req) => {
         headers: { "x-goog-api-key": apiKey, "content-type": "application/json" },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: `${SYSTEM}\n${lines.join("\n")}` }] },
-          contents: [...turns, { role: "user", parts: [{ text: message }] }],
+          contents: [
+            ...turns,
+            { role: "user", parts: [{ text: message }, ...(image ? [{ inlineData: { mimeType: image.mime, data: image.data } }] : [])] },
+          ],
           generationConfig: {
             maxOutputTokens: 600,
             temperature: 0.6,
-            thinkingConfig: { thinkingBudget: 0 }, // otherwise "thinking" tokens eat the output budget
+            // Only 2.5 models take thinkingBudget; with it, "thinking" tokens would eat the output budget.
+            ...(MODEL.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
           },
         }),
       },
     );
-  } catch {
+  } catch (e) {
+    console.error("gemini fetch failed:", e instanceof Error ? e.message : e);
     return json({ error: "assistant_unavailable" }, 502);
   }
-  if (upstream.status === 429) return json({ error: "provider_rate_limited" }, 429);
-  if (!upstream.ok || !upstream.body) return json({ error: "assistant_unavailable" }, 502);
+  if (upstream.status === 429) {
+    console.error("gemini 429:", (await upstream.text()).slice(0, 400));
+    return json({ error: "provider_rate_limited" }, 429);
+  }
+  if (!upstream.ok || !upstream.body) {
+    // Gemini's error body never contains the key; it says what is wrong (bad key, model name, quota...).
+    console.error(`gemini ${upstream.status} (model ${MODEL}):`, (await upstream.text()).slice(0, 400));
+    return json({ error: "assistant_unavailable" }, 502);
+  }
 
   // Relay as newline-delimited JSON: {"t":"delta","text"} ... then {"t":"done","text","suggestions"}.
   const enc = new TextEncoder();
@@ -193,26 +229,52 @@ Deno.serve(async (req) => {
 
       const at = full.indexOf(MARKER);
       const text = (at >= 0 ? full.slice(0, at) : full).trim().slice(0, 800);
-      let suggestions: { label: string; route: string; category?: string }[] = [];
+      type Suggestion = { label: string; route: string; category?: string };
+      type LogItem =
+        | { kind: "drink"; type: string; amountMl: number }
+        | { kind: "food"; name: string; meal: string; calories: number; protein: number; carbs: number; fat: number };
+      let suggestions: Suggestion[] = [];
+      const log: LogItem[] = [];
       if (at >= 0) {
         try {
           const raw = full.slice(at + MARKER.length);
-          const arr = JSON.parse(raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1));
-          suggestions = (Array.isArray(arr) ? arr : [])
-            .filter((s: { route: string; label: unknown }) => (ROUTES as readonly string[]).includes(s.route) && typeof s.label === "string")
+          const parsed = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+          const rawSuggestions: Suggestion[] = Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
+          suggestions = rawSuggestions
+            .filter((s) => (ROUTES as readonly string[]).includes(s.route) && typeof s.label === "string")
             .slice(0, 3)
-            .map((s: { label: string; route: string; category?: string }) => ({
+            .map((s) => ({
               label: s.label.slice(0, 40),
               route: s.route,
               ...(s.route === "exercise" && s.category && (CATEGORIES as readonly string[]).includes(s.category) ? { category: s.category } : {}),
             }));
+
+          // Validate everything the model proposes to log; the app asks the user before saving.
+          const clamp = (n: unknown, max: number) => Math.min(max, Math.max(0, Math.round(Number(n) * 10) / 10 || 0));
+          const items: Record<string, unknown>[] = Array.isArray(parsed.log) ? parsed.log : [];
+          for (const it of items.slice(0, 5)) {
+            if (it.kind === "drink" && (DRINKS as readonly string[]).includes(String(it.type))) {
+              const ml = Math.round(Number(it.amountMl));
+              if (ml >= 30 && ml <= 2000) log.push({ kind: "drink", type: String(it.type), amountMl: ml });
+            } else if (it.kind === "food" && typeof it.name === "string" && it.name.trim()) {
+              log.push({
+                kind: "food",
+                name: it.name.trim().slice(0, 60),
+                meal: (MEALS as readonly string[]).includes(String(it.meal)) ? String(it.meal) : "snack",
+                calories: clamp(it.calories, 3000),
+                protein: clamp(it.protein, 300),
+                carbs: clamp(it.carbs, 500),
+                fat: clamp(it.fat, 300),
+              });
+            }
+          }
         } catch { /* no actions */ }
       }
 
       if (text) {
-        send({ t: "done", text, suggestions });
+        send({ t: "done", text, suggestions, log });
         await supabase.from("chat_messages").insert([
-          { user_id: user.id, role: "user", content: message },
+          { user_id: user.id, role: "user", content: image ? `[photo] ${message}` : message },
           { user_id: user.id, role: "assistant", content: text },
         ]);
       } else {
