@@ -75,10 +75,21 @@ await q("admin sees support", `select subject from public.admin_support_list('op
 await q("admin bans B", `select public.admin_set_banned('${B}', true)`);
 await q("admin user detail", `select public.admin_user_detail('${A}') -> 'totals' as t`);
 await q("admin publishes announcement", `insert into public.announcements (title, body) values ('Hello','World') returning id`);
+await q("admin unbans B", `select public.admin_set_banned('${B}', false)`);
+await q("admin sends notification to B", `select public.admin_send_notification(array['${B}']::uuid[], 'system', 'Hi', 'Welcome', 'dashboard') as sent`);
+await q("admin replies to B's support message", `select public.admin_reply_support(id, 'We fixed it') from public.support_messages limit 1`);
 await q("admin edits exercise", `update public.exercises set name = 'Renamed' where id = 'fb-plank' returning name`);
 await q("audit log entries", `select action from public.audit_log order by id`);
 
+await as(B);
+await q("B sees own 2 notifications (admin note + support reply)", `select type from public.notifications order by created_at`);
+await q("B cannot insert a notification", `insert into public.notifications (user_id, type, title, body) values ('${B}','system','x','y')`, true);
+await q("B cannot call the admin sender", `select public.admin_send_notification(null, 'system', 'x', 'y')`, true);
+await q("B cannot call push_notification directly", `select public.push_notification(null, 'system', 'x', 'y')`, true);
+await q("B marks notifications read", `select public.mark_notifications_read()`);
+await q("B has no unread left", `select count(*)::int as unread from public.notifications where read_at is null`);
 await as(A);
+await q("A sees none of B's notifications", `select count(*)::int as n from public.notifications`);
 await q("A deletes own account", `select public.delete_my_account()`, false);
 await db.exec(`reset role`);
 await q("A's data gone (cascade)", `select (select count(*) from public.profiles where id='${A}')::int as profiles, (select count(*) from public.drink_logs where user_id='${A}')::int as drinks`);
