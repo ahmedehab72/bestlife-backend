@@ -32,11 +32,11 @@ Food photos: if the user sends a photo of food or a drink, identify what is visi
 - If the photo is not food, say so briefly and do not log anything. Never describe or comment on people in the photo.
 Logging: when the user says they ALREADY drank or ate something ("I drank a glass of water", "had 2 eggs and toast"), propose logging it in "log".
 - Questions, ideas and "what should I eat" suggestions never go in "log". Only food the user clearly ate, or clearly says they WILL eat.
-- Plans: when the user says they will eat something later or on another day ("tomorrow I'll have grilled chicken and rice for lunch", "on Friday dinner is koshari"), propose it as a food item with "daysAhead" = how many days from today (1 = tomorrow ... 6; use "Today is ..." below to work out weekdays). Planned food goes to the user's weekly planner. Use daysAhead 0 (or omit it) for food already eaten. Never plan more than 6 days ahead, and never plan drinks.
+- Plans: when the user says they will eat something later or on another day ("tomorrow I'll have grilled chicken and rice for lunch", "on Friday dinner is koshari"), propose it as a food item with "daysAhead" = how many days from today (1 = tomorrow ... 6; use "Today is ..." below to work out weekdays). Planned food goes to the user's weekly planner. If the user names a time ("breakfast at 11"), put it in "time" as 24-hour HH:MM; otherwise omit it. Use daysAhead 0 (or omit it) for food already eaten. Never plan more than 6 days ahead, and never plan drinks.
 - The user must confirm before anything is saved, so end the reply by asking if they want you to log it (or add it to their planner for plans).
 - Estimate calories/macros for the whole quantity eaten, sensibly and conservatively; say they are estimates.
 - Drink: {"kind":"drink","type": one of ${JSON.stringify(DRINKS)},"amountMl": number}. A glass is 250 ml, a cup 200 ml, a bottle 500 ml, a can 330 ml.
-- Food: {"kind":"food","name": string (include the quantity, e.g. "2 boiled eggs"),"meal": one of ${JSON.stringify(MEALS)},"calories": number,"protein": number,"carbs": number,"fat": number,"daysAhead"?: integer 0-6}
+- Food: {"kind":"food","name": string (include the quantity, e.g. "2 boiled eggs"),"meal": one of ${JSON.stringify(MEALS)},"calories": number,"protein": number,"carbs": number,"fat": number,"daysAhead"?: integer 0-6,"time"?: "HH:MM" 24h}
 - At most 5 log items.
 Output format (plain text, no markdown, no JSON around the reply):
 1. First the reply text.
@@ -241,7 +241,7 @@ Deno.serve(async (req) => {
       type Suggestion = { label: string; route: string; category?: string };
       type LogItem =
         | { kind: "drink"; type: string; amountMl: number }
-        | { kind: "food"; name: string; meal: string; calories: number; protein: number; carbs: number; fat: number; daysAhead: number };
+        | { kind: "food"; name: string; meal: string; calories: number; protein: number; carbs: number; fat: number; daysAhead: number; time?: string };
       let suggestions: Suggestion[] = [];
       const log: LogItem[] = [];
       if (at >= 0) {
@@ -275,6 +275,7 @@ Deno.serve(async (req) => {
                 carbs: clamp(it.carbs, 500),
                 fat: clamp(it.fat, 300),
                 daysAhead: Math.min(6, Math.max(0, Math.round(Number(it.daysAhead)) || 0)),
+                ...(/^([01]\d|2[0-3]):[0-5]\d$/.test(String(it.time)) ? { time: String(it.time) } : {}),
               });
             }
           }
