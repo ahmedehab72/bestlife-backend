@@ -72,6 +72,8 @@ await q("B reads drink types (seeded)", `select count(*)::int as n from public.d
 await q("B cannot edit drink types", `update public.drink_types set name='hacked'`);
 await q("  ...drink types unchanged", `select count(*)::int as n from public.drink_types where name='hacked'`);
 await q("B adds own food", `insert into public.user_foods (user_id, name, calories) values ('${B}','Koshary',350) returning id`);
+await q("B adds food for two meals", `insert into public.user_foods (user_id, name, calories, meals) values ('${B}','Rice',200,array['lunch','dinner']) returning meals`);
+await q("B cannot use an unknown meal", `insert into public.user_foods (user_id, name, calories, meals) values ('${B}','x',1,array['brunch'])`, true);
 await q("B cannot add food for A", `insert into public.user_foods (user_id, name, calories) values ('${A}','x',1)`, true);
 await q("B adds own meal", `insert into public.user_meals (user_id, name, type, items) values ('${B}','My lunch','lunch','[]') returning id`);
 await q("B sees only own foods", `select count(*)::int as n from public.user_foods`);
