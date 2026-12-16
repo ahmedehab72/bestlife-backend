@@ -57,6 +57,17 @@ await q("  ...moves unchanged", `select count(*)::int as n from public.moves whe
 await q("B adds own check-in", `insert into public.progress_checkins (user_id, date, weight_kg, photo_path) values ('${B}', current_date, 80.5, '${B}/a.jpg') returning id`);
 await q("B cannot add check-in for A", `insert into public.progress_checkins (user_id, date) values ('${A}', current_date)`, true);
 await q("B cannot read A's photo path", `select count(*)::int as n from public.progress_checkins where user_id = '${A}'`);
+await q("B sets own profile photo", `update public.profiles set avatar_path = '${B}/a.jpg' where id = '${B}' returning avatar_path`);
+await q("B cannot point at A's photo", `update public.profiles set avatar_path = '${A}/a.jpg' where id = '${B}'`, true);
+await db.exec("reset role; grant select, insert, delete on storage.objects to authenticated;");
+await as(B);
+await q("B uploads own photo", `insert into storage.objects (bucket_id, name) values ('avatars', '${B}/a.jpg')`);
+await q("B cannot upload into A's folder", `insert into storage.objects (bucket_id, name) values ('avatars', '${A}/a.jpg')`, true);
+await as(A);
+await q("A cannot see B's photo (expect 0)", `select count(*)::int as n from storage.objects where bucket_id = 'avatars'`);
+await as(ADM);
+await q("admin sees B's photo (expect 1)", `select count(*)::int as n from storage.objects where bucket_id = 'avatars'`);
+await as(B);
 await q("B reads drink types (seeded)", `select count(*)::int as n from public.drink_types`);
 await q("B cannot edit drink types", `update public.drink_types set name='hacked'`);
 await q("  ...drink types unchanged", `select count(*)::int as n from public.drink_types where name='hacked'`);

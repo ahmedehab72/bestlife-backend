@@ -11,6 +11,7 @@ Supabase (Postgres + Auth + RLS) backend for the BestLife app, the admin dashboa
 - Migration `…0400_meal_plans.sql` adds the editable meal plans (seeded with the app's 14 plans).
 - Migration `…0500_foods_and_storage.sql` adds the editable food database and the public `content` image bucket (admin uploads).
 - Migration `…0600_moves_and_progress.sql` adds the exercise library `moves` (~100 seeded exercises with target muscles, steps, photos; admins upload GIFs), links workouts to moves (`exercises.moves`), and adds `progress_checkins` + a private `progress` photo bucket (each user only sees their own folder).
+- Migration `…1200_profile_photos.sql` adds `profiles.avatar_path` and a private `avatars` bucket (each user only writes to their own folder; admins can view).
 - `tests/` – runs every migration on a local in-memory Postgres and checks the security rules (RLS, admin-only functions, account deletion). Run `npm install && npm test`.
 - `supabase/make-admin.sql` – one-off script that promotes an existing user to admin.
 
